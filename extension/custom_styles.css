@@ -45,7 +45,6 @@ body, p, span, a, h1, h2, h3, h4, h5, td, th {
    Add any selector here that you want to hide completely:
    -------------------------------------------------------------------------- */
 .marquee,
-#announcementModal,
 .ad-banner,
 .alert-warning-unnecessary {
     display: none !important;

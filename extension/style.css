@@ -1,9 +1,34 @@
-/* Terminal Window Overlay (Hidden until toggled by Ctrl + `) */
+/* Floating Launcher Dot */
+#gitam-cli-btn {
+    position: fixed !important;
+    bottom: 16px !important;
+    right: 16px !important;
+    width: 14px !important;
+    height: 14px !important;
+    padding: 0 !important;
+    background: #0969da !important;
+    border-radius: 50% !important;
+    cursor: pointer !important;
+    opacity: 0.55 !important;
+    box-shadow: 0 2px 8px rgba(9, 105, 218, 0.55) !important;
+    z-index: 2147483647 !important;
+    user-select: none !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.6) !important;
+    transition: transform 0.15s ease, opacity 0.15s ease !important;
+}
+
+#gitam-cli-btn:hover {
+    opacity: 1 !important;
+    transform: scale(1.25) !important;
+}
+
+/* Terminal Window Overlay */
 #gitam-cli-window {
     position: fixed !important;
-    bottom: 25px !important;
-    right: 25px !important;
+    bottom: 66px !important;
+    right: 20px !important;
     width: 440px !important;
+    max-width: calc(100vw - 32px) !important;
     background: #0d1117 !important;
     border: 1px solid #30363d !important;
     border-radius: 10px !important;
@@ -13,6 +38,43 @@
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7) !important;
     display: none;
     box-sizing: border-box !important;
+}
+
+#gitam-cli-chips {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    margin-bottom: 8px !important;
+}
+
+.gitam-cli-chip {
+    background: #21262d !important;
+    color: #c9d1d9 !important;
+    border: 1px solid #30363d !important;
+    border-radius: 6px !important;
+    padding: 3px 8px !important;
+    font-size: 11px !important;
+    font-family: Consolas, monospace !important;
+    cursor: pointer !important;
+}
+
+.gitam-cli-chip:hover {
+    background: #30363d !important;
+    color: #58a6ff !important;
+}
+
+/* Clean Dark Mode (keeps images & CLI terminal un-inverted) */
+html.gitam-dark {
+    filter: invert(0.92) hue-rotate(180deg) !important;
+}
+
+html.gitam-dark img,
+html.gitam-dark video,
+html.gitam-dark picture,
+html.gitam-dark canvas,
+html.gitam-dark #gitam-cli-window,
+html.gitam-dark #gitam-cli-btn {
+    filter: invert(1) hue-rotate(180deg) !important;
 }
 
 #gitam-cli-logs {
@@ -46,12 +108,19 @@
     box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.2) !important;
 }
 
-/* Ensure annoying announcement popups and backdrops are kept hidden */
-.modal.show,
-.modal-backdrop,
+/* Zero-blink hiding for announcement/phishing popups & /Home startup guard */
 #announcementModal,
 #notificationModal,
-.swal2-container,
-.fancybox-overlay {
+html.gitam-home-init .modal.show,
+html.gitam-home-init .modal.in,
+html.gitam-home-init .modal-backdrop,
+html.gitam-home-init .swal2-container,
+html.gitam-home-init .fancybox-overlay {
     display: none !important;
+}
+
+html.gitam-home-init body.modal-open,
+html.gitam-home-init body.swal2-shown {
+    overflow: auto !important;
+    padding-right: 0 !important;
 }

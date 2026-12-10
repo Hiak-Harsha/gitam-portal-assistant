@@ -35,10 +35,12 @@ LOGIN_URL = "https://login.gitam.edu/Login.aspx"
 
 # Paths
 BRAVE_EXE = os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe")
+BRAVE_USER_DATA = os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data")
+BRAVE_PROFILE_NAME = os.getenv("GITAM_BRAVE_PROFILE", "Profile 6")  # Profile 6 = Google Chrome Harsha; Profile 1 = Google Chrome HIAK
 CAPTCHA_EXT = r"C:\Users\madha\Downloads\captcha-paster-4.1\captcha-paster"
 GITAM_EXT = r"C:\Users\madha\gitam-extension"
 CUSTOM_CSS_PATH = r"C:\Users\madha\gitam-extension\custom_styles.css"
-PROFILE_DIR = str(Path(__file__).parent / "brave_profile")
+PROFILE_DIR = BRAVE_USER_DATA
 MATERIALS_BASE_DIR = r"C:\Users\madha\GITAM_Materials"
 
 # ==============================================================================
@@ -105,21 +107,214 @@ def resolve_command(user_cmd):
 
 
 def clean_orphan_locks():
+    pass
+
+
+def _launch_context(p, headless=True):
+    kwargs = {
+        "user_data_dir": BRAVE_USER_DATA,
+        "headless": headless,
+        "viewport": {"width": 1280, "height": 800},
+        "args": [
+            f"--profile-directory={BRAVE_PROFILE_NAME}",
+            "--disable-blink-features=AutomationControlled"
+        ]
+    }
+    if os.path.exists(BRAVE_EXE):
+        kwargs["executable_path"] = BRAVE_EXE
+    return p.chromium.launch_persistent_context(**kwargs)
+
+
+def _extract_page_data(page):
+    return page.evaluate("""() => {
+        const clean = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+
+        const tables = [];
+        document.querySelectorAll('table').forEach((tbl) => {
+            if (tbl.offsetParent === null) return;
+            const rows = [];
+            tbl.querySelectorAll('tr').forEach((tr) => {
+                if (tr.querySelector('table')) return;
+                const cells = Array.from(tr.querySelectorAll('th, td')).map(c => clean(c.innerText));
+                if (cells.some(Boolean)) rows.push(cells);
+            });
+            if (rows.length > 0) tables.push(rows);
+        });
+
+        const cards = [];
+        document.querySelectorAll('.card, .info-box, .small-box, .panel, .box, .alert').forEach((card) => {
+            if (card.offsetParent === null) return;
+            if (card.querySelector('table')) return;
+            const text = clean(card.innerText);
+            if (text && text.length > 3 && text.length < 400 && !cards.includes(text)) {
+                cards.push(text);
+            }
+        });
+
+        const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4'))
+            .filter(h => h.offsetParent !== null)
+            .map(h => clean(h.innerText))
+            .filter(Boolean);
+
+        return {
+            title: document.title || '',
+            url: window.location.href,
+            headings: [...new Set(headings)].slice(0, 6),
+            cards: cards.slice(0, 20),
+            tables: tables.slice(0, 8)
+        };
+    }""")
+
+
+def _print_extracted_data(label, data):
+    print("\n" + "=" * 72)
+    print(f"[GITAM] {label.upper()}  ({data.get('url', '')})")
+    print("=" * 72)
+
+    if data.get("headings"):
+        print("Sections: " + " | ".join(data["headings"]))
+        print("-" * 72)
+
+    if data.get("cards"):
+        print("\n[Summary]")
+        for c in data["cards"]:
+            print(f"  * {c}")
+
+    if data.get("tables"):
+        for idx, rows in enumerate(data["tables"], 1):
+            print(f"\n[Table {idx}]")
+            col_count = max(len(r) for r in rows)
+            widths = [0] * col_count
+            for r in rows:
+                for i, cell in enumerate(r):
+                    widths[i] = min(max(widths[i], len(cell)), 34)
+            for r_idx, r in enumerate(rows):
+                padded = []
+                for i in range(col_count):
+                    val = r[i] if i < len(r) else ""
+                    if len(val) > 34:
+                        val = val[:31] + "..."
+                    padded.append(val.ljust(widths[i]))
+                print("  " + " | ".join(padded))
+                if r_idx == 0:
+                    print("  " + "-+-".join("-" * w for w in widths))
+
+    if not data.get("cards") and not data.get("tables"):
+        print("\n[Info] No structured tables or summary cards found on this page.")
+        print("Tip: Run 'open " + label + "' to view it directly in Brave.")
+
+    print("=" * 72 + "\n")
+
+
+def fetch_portal_info(label, url):
     try:
-        cmd = 'Get-CimInstance Win32_Process -Filter "name = \'brave.exe\'" | Where-Object { $_.CommandLine -like "*brave_profile*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }'
-        subprocess.run(["powershell", "-Command", cmd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
-    except Exception:
-        pass
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("[ERROR] Playwright is not installed in .venv. Falling back to Brave.")
+        launch_brave_natively(url)
+        return
+
+    print(f"[GITAM] Fetching {label} using Brave ({BRAVE_PROFILE_NAME} / HIAK)...")
+
+    with sync_playwright() as p:
+        # 1. Try attaching to an already-running HIAK Brave instance with CDP if available
+        try:
+            browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=1500)
+            ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+            page = ctx.new_page()
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                page.wait_for_timeout(1500)
+                if "login.gitam.edu" in page.url.lower():
+                    print("[AUTH] Please log in in your open Brave (HIAK) window, then re-run this command.")
+                else:
+                    data = _extract_page_data(page)
+                    _print_extracted_data(label, data)
+            finally:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+                browser.close()
+            return
+        except Exception:
+            pass
+
+        # 2. Otherwise launch Brave directly with the HIAK profile (Profile 1)
+        ctx = None
+        try:
+            ctx = _launch_context(p, headless=True)
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            page.wait_for_timeout(1500)
+
+            if "login.gitam.edu" in page.url.lower():
+                ctx.close()
+                ctx = None
+                print("[AUTH] HIAK profile is not logged in. Opening Brave (HIAK) login window...")
+                print("       Please log in (and complete CAPTCHA) in the browser window.")
+                vis_ctx = _launch_context(p, headless=False)
+                try:
+                    vpage = vis_ctx.pages[0] if vis_ctx.pages else vis_ctx.new_page()
+                    vpage.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30000)
+                    vpage.wait_for_url(lambda u: "gstudent.gitam.edu" in u.lower(), timeout=180000)
+                    print("[AUTH] Login detected! Fetching your data...")
+                    vpage.goto(url, wait_until="domcontentloaded", timeout=25000)
+                    vpage.wait_for_timeout(1800)
+                    data = _extract_page_data(vpage)
+                    _print_extracted_data(label, data)
+                finally:
+                    vis_ctx.close()
+                return
+
+            data = _extract_page_data(page)
+            _print_extracted_data(label, data)
+        except Exception as err:
+            err_msg = str(err)
+            if "Singleton" in err_msg or "Target page, context or browser has been closed" in err_msg or "lock" in err_msg.lower():
+                print("[INFO] Brave (HIAK) is already open and locking Profile 1.")
+                print("       Close Brave once and re-run this command, OR use 'open " + label + "' to view it in your open HIAK window.")
+            else:
+                print(f"[ERROR] Failed to fetch {label}: {err}")
+                print(f"Tip: Use 'open {label}' to open it in Brave (HIAK) directly.")
+        finally:
+            if ctx is not None:
+                try:
+                    ctx.close()
+                except Exception:
+                    pass
+
+
+def interactive_login():
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        launch_brave_natively(LOGIN_URL)
+        return
+
+    clean_orphan_locks()
+    print("[AUTH] Opening login window. Complete login + CAPTCHA to save your CLI session...")
+    with sync_playwright() as p:
+        ctx = _launch_context(p, headless=False)
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto(LOGIN_URL, wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_url(lambda u: "gstudent.gitam.edu" in u.lower(), timeout=180000)
+            print("[SUCCESS] Session saved! You can now run 'attendance', 'courses', 'grades', etc. directly in the CLI.")
+        except Exception as err:
+            print(f"[ERROR] Login timed out or failed: {err}")
+        finally:
+            ctx.close()
 
 
 def launch_brave_natively(url):
-    clean_orphan_locks()
     target_url = url if url else PORTAL_HOME
-    print(f"[GITAM] Opening in Brave (Profile 1) -> {target_url}")
+    print(f"[GITAM] Opening in Brave (HIAK / {BRAVE_PROFILE_NAME}) -> {target_url}")
     try:
         subprocess.Popen([
             BRAVE_EXE,
-            "--profile-directory=Profile 1",
+            f"--profile-directory={BRAVE_PROFILE_NAME}",
+            "--remote-debugging-port=9222",
             target_url
         ])
         print("[SUCCESS] Launched successfully in Brave!")
@@ -162,12 +357,11 @@ def interactive_cli():
     print(f"Student ID: {STUDENT_ID} | Profile: Brave (Profile 1)")
     print("=" * 68)
     print("Command Shortcuts:")
-    print("  open [tab/page]                 - Open dashboard or jump to any section")
-    print("  attendance                      - Open live attendance directly in Brave")
-    print("  timetable                       - Open class schedule / timetable")
-    print("  courses                         - Open courses and LMS")
-    print("  grades / results                - View grade card & exam results")
-    print("  fee                             - View fee details & payment receipts")
+    print("  attendance / timetable          - Fetch & display live data in this terminal")
+    print("  courses / grades / fee          - Fetch & display live data in this terminal")
+    print("  assignments / profile           - Fetch & display live data in this terminal")
+    print("  open [tab/page]                 - Open dashboard or section visually in Brave")
+    print("  login / logout                  - Save or clear CLI session")
     print("  map                             - Display complete portal routes & structure")
     print("  style                           - Open custom CSS in Notepad to change portal look")
     print("  exit                            - Quit CLI")
@@ -193,8 +387,18 @@ def interactive_cli():
             elif cmd == "map":
                 show_application_map()
 
+            elif cmd == "login":
+                interactive_login()
+
             elif cmd == "logout":
                 print("[LOGOUT] Terminating active GStudent session...")
+                for cookie_glob in ["Cookies", "Cookies-journal"]:
+                    p = Path(PROFILE_DIR) / "Default" / "Network" / cookie_glob
+                    if p.exists():
+                        try:
+                            p.unlink()
+                        except Exception:
+                            pass
                 launch_brave_natively("https://gstudent.gitam.edu/Home/Logout")
 
             elif cmd == "style":
@@ -213,7 +417,7 @@ def interactive_cli():
                     launch_brave_natively(PORTAL_HOME)
 
             elif cmd in PORTAL_ROUTES:
-                launch_brave_natively(PORTAL_ROUTES[cmd])
+                fetch_portal_info(cmd, PORTAL_ROUTES[cmd])
 
             elif cmd == "quiz":
                 launch_brave_natively(PORTAL_ROUTES["courses"])
@@ -256,8 +460,10 @@ def main():
     if args.command == "open":
         route = PORTAL_ROUTES.get(args.target.lower()) if args.target else PORTAL_HOME
         launch_brave_natively(route)
+    elif args.command == "login":
+        interactive_login()
     elif args.command in PORTAL_ROUTES:
-        launch_brave_natively(PORTAL_ROUTES[args.command])
+        fetch_portal_info(args.command, PORTAL_ROUTES[args.command])
     elif args.command == "map":
         show_application_map()
     elif args.command == "style":

@@ -11,7 +11,7 @@
       "exclude_matches": ["*://login.gitam.edu/*"],
       "js": ["content.js"],
       "css": ["style.css", "custom_styles.css"],
-      "run_at": "document_end",
+      "run_at": "document_start",
       "all_frames": true
     }
   ]
