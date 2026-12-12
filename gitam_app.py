@@ -33,15 +33,22 @@ PASSWORD = os.getenv("GITAM_PASSWORD", "")
 PORTAL_HOME = "https://gstudent.gitam.edu/Home"
 LOGIN_URL = "https://login.gitam.edu/Login.aspx"
 
-# Paths
-BRAVE_EXE = os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe")
-BRAVE_USER_DATA = os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data")
-BRAVE_PROFILE_NAME = os.getenv("GITAM_BRAVE_PROFILE", "Profile 6")  # Profile 6 = Google Chrome Harsha; Profile 1 = Google Chrome HIAK
-CAPTCHA_EXT = r"C:\Users\madha\Downloads\captcha-paster-4.1\captcha-paster"
-GITAM_EXT = r"C:\Users\madha\gitam-extension"
-CUSTOM_CSS_PATH = r"C:\Users\madha\gitam-extension\custom_styles.css"
+# Paths (portable defaults with environment overrides)
+BASE_DIR = Path(__file__).resolve().parent
+BRAVE_EXE = os.getenv(
+    "GITAM_BRAVE_EXE",
+    os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+)
+BRAVE_USER_DATA = os.getenv(
+    "GITAM_BRAVE_USER_DATA",
+    os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data"),
+)
+BRAVE_PROFILE_NAME = os.getenv("GITAM_BRAVE_PROFILE", "Profile 6")
+CAPTCHA_EXT = os.getenv("GITAM_CAPTCHA_EXT", "")
+GITAM_EXT = os.getenv("GITAM_EXT_DIR", str(BASE_DIR / "extension"))
+CUSTOM_CSS_PATH = os.getenv("GITAM_CUSTOM_CSS", str(Path(GITAM_EXT) / "custom_styles.css"))
 PROFILE_DIR = BRAVE_USER_DATA
-MATERIALS_BASE_DIR = r"C:\Users\madha\GITAM_Materials"
+MATERIALS_BASE_DIR = os.getenv("GITAM_MATERIALS_DIR", str(Path.home() / "GITAM_Materials"))
 
 # ==============================================================================
 # GSTUDENT APPLICATION ARCHITECTURE & ROUTE MAP (In-and-Out Knowledge)
